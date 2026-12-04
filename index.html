@@ -140,17 +140,46 @@ function applyBoneGroup(){
 function fillSelect(el,items,chosen){el.innerHTML='';items.forEach(i=>{const o=document.createElement('option');o.value=i;o.textContent=nodeLabel(i);el.append(o);});el.disabled=!items.length;if(items.length)el.value=String(chosen??items[0]);else{const o=document.createElement('option');o.textContent='No matching node detected';el.append(o);}}
 function getNodeObj(index){if(index==null||!state.gltf)return null;try{return state.gltf.parser.associations && [...state.gltf.parser.associations.entries()].find(([obj,a])=>a.nodes===index)?.[0] || null;}catch{return null;}}
 async function loadFile(file){
- try{status('Reading '+file.name+'…');const buf=await file.arrayBuffer();const parsed=parseGLB(buf);state.buffer=buf;state.bytes=new Uint8Array(buf);state.fileName=file.name;state.json=parsed.json;state.chunks=parsed.chunks;state.original=structuredClone(parsed.json);state.dirty=false;
- const roots=detectRoots(state.json);state.modelRoots=roots.model;state.boneRoots=roots.bone;state.modelIndex=roots.model[0]??null;state.boneIndex=roots.bone[0]??null;state.boneCandidates=detectBoneNodes(state.json);state.selectedBones=[];renderBoneList();
- fillSelect($('rootModelSelect'),roots.model,state.modelIndex);fillSelect($('rootBoneSelect'),roots.bone,state.boneIndex);
- if(!roots.model.length)status('No scene root nodes found. Preview may still load; root editing is unavailable.','bad');
- const url=URL.createObjectURL(new Blob([buf],{type:'model/gltf-binary'}));let gltf;try{gltf=await loader.loadAsync(url);}catch(vrmError){console.warn('VRM plugin preview failed; retrying as standard GLB',vrmError);const fallbackLoader=new GLTFLoader();gltf=await fallbackLoader.loadAsync(url);}finally{URL.revokeObjectURL(url);}state.gltf=gltf;mountPreview(gltf.scene);
- $('modelLabel').textContent=file.name;$('resetView').disabled=false;$('downloadBtn').disabled=false;$('downloadBtn2').disabled=false;$('resetTransform').disabled=false;$('centerModel').disabled=!roots.model.length;$('exportBtn').disabled=false;$('revertBtn').disabled=false;
- $('rootModelSelect').onchange=()=>{state.modelIndex=Number($('rootModelSelect').value);if(state.target==='model')refreshFields();};
- $('rootBoneSelect').onchange=()=>{state.boneIndex=Number($('rootBoneSelect').value);if(state.target==='bone')refreshFields();};
- $('nodeInfo').textContent='Detected '+roots.model.length+' scene root(s) and '+roots.bone.length+' skeleton root joint(s). Select each independently.';
- refreshFields();status('Loaded successfully. Detected RootModel and Root Bone candidates.','good');
- }catch(e){console.error(e);status('Load failed: '+e.message,'bad');}
+ try{
+  if(!file) return;
+  status('Reading '+file.name+'…');
+  const buf=await file.arrayBuffer();
+  const parsed=parseGLB(buf);
+  state.buffer=buf;state.bytes=new Uint8Array(buf);state.fileName=file.name;
+  state.json=parsed.json;state.chunks=parsed.chunks;
+  // JSON cloning works on older Android browsers where structuredClone is unavailable.
+  state.original=JSON.parse(JSON.stringify(parsed.json));state.dirty=false;
+  const roots=detectRoots(state.json);
+  state.modelRoots=roots.model;state.boneRoots=roots.bone;
+  state.modelIndex=roots.model[0]??null;state.boneIndex=roots.bone[0]??null;
+  state.boneCandidates=detectBoneNodes(state.json);state.selectedBones=[];
+  renderBoneList();
+  fillSelect($('rootModelSelect'),roots.model,state.modelIndex);
+  fillSelect($('rootBoneSelect'),roots.bone,state.boneIndex);
+  if(!roots.model.length) status('No scene root nodes found. Preview may still load; root editing is unavailable.','bad');
+  let gltf;
+  try{
+   // Parse the in-memory buffer directly; this avoids Android Blob URL loading failures.
+   gltf=await loader.parseAsync(buf.slice(0),'');
+  }catch(vrmError){
+   console.warn('VRM extension preview failed; retrying as standard GLB',vrmError);
+   const fallbackLoader=new GLTFLoader();
+   gltf=await fallbackLoader.parseAsync(buf.slice(0),'');
+  }
+  state.gltf=gltf;mountPreview(gltf.scene);
+  $('modelLabel').textContent=file.name;
+  $('resetView').disabled=false;$('downloadBtn').disabled=false;$('downloadBtn2').disabled=false;
+  $('resetTransform').disabled=false;$('centerModel').disabled=!roots.model.length;
+  $('exportBtn').disabled=false;$('revertBtn').disabled=false;
+  $('rootModelSelect').onchange=()=>{state.modelIndex=Number($('rootModelSelect').value);if(state.target==='model')refreshFields();};
+  $('rootBoneSelect').onchange=()=>{state.boneIndex=Number($('rootBoneSelect').value);if(state.target==='bone')refreshFields();};
+  $('nodeInfo').textContent='Detected '+roots.model.length+' scene root(s) and '+roots.bone.length+' skeleton root joint(s). Select each independently.';
+  refreshFields();status('Loaded successfully. Detected RootModel and Root Bone candidates.','good');
+ }catch(e){
+  console.error('VRM load error:',e);
+  const msg=e&&e.message?e.message:String(e);
+  status('Load failed: '+msg,'bad');
+ }
 }
 function mountPreview(object){
  if(state.raf)cancelAnimationFrame(state.raf);if(state.renderer){state.renderer.dispose();state.renderer.forceContextLoss();}if(state.resizeHandler)window.removeEventListener('resize',state.resizeHandler);
